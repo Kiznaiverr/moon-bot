@@ -1,11 +1,44 @@
 const KBBI_URL = 'https://raw.githubusercontent.com/damzaky/kumpulan-kata-bahasa-indonesia-KBBI/master/list_1.0.0.txt'
 
-let kbbiList = null
-let kbbiSet = null
+let kbbiCache = null
 let kbbiLoading = null
 
+function getSyllableSuffix(word) {
+   const w = word.toUpperCase()
+   const isVowel = c => 'AIUEO'.includes(c)
+   const digraphs = ['NG', 'NY', 'SY', 'KH']
+   let vIdx = -1
+   for (let i = w.length - 1; i >= 0; i--) {
+      if (isVowel(w[i])) {
+         vIdx = i
+         break
+      }
+   }
+   if (vIdx === -1) return w.slice(-2)
+   while (vIdx > 0 && isVowel(w[vIdx - 1])) vIdx--
+   let start = vIdx
+   if (vIdx >= 2 && digraphs.includes(w.slice(vIdx - 2, vIdx))) {
+      start = vIdx - 2
+   } else if (vIdx >= 1 && !isVowel(w[vIdx - 1])) {
+      start = vIdx - 1
+   }
+   const res = w.slice(start)
+   return res.length >= 2 ? res : w.slice(-2)
+}
+
+function resolveNextPrefix(word, allWords, usedWords) {
+   const used = new Set(usedWords)
+   const candidates = [getSyllableSuffix(word), word.slice(-2), word.slice(-1)]
+   for (const prefix of candidates) {
+      if (!prefix) continue
+      const hasMatch = allWords.some(w => w.startsWith(prefix) && !used.has(w))
+      if (hasMatch) return prefix
+   }
+   return getSyllableSuffix(word)
+}
+
 async function getKbbi() {
-   if (kbbiSet && kbbiList) return { list: kbbiList, set: kbbiSet }
+   if (kbbiCache) return kbbiCache
    if (!kbbiLoading) {
       kbbiLoading = fetch(KBBI_URL)
          .then(res => {
@@ -14,19 +47,28 @@ async function getKbbi() {
          })
          .then(text => {
             const raw = text.split(/\r?\n/)
-            const cleaned = []
+            const allWords = []
             const set = new Set()
-            const { Function: Func } = require('@znan/wabot')
+            const prefixCount = new Map()
             for (const item of raw) {
                const w = item.trim().toUpperCase()
-               if (/^[A-Z]+$/.test(w)) {
+               if (/^[A-Z]+$/.test(w) && w.length >= 2 && !set.has(w)) {
                   set.add(w)
-                  if (w.length >= 3 && Func.filter(w)) cleaned.push(w)
+                  allWords.push(w)
+                  const maxLen = Math.min(5, w.length)
+                  for (let len = 1; len <= maxLen; len++) {
+                     const p = w.slice(0, len)
+                     prefixCount.set(p, (prefixCount.get(p) || 0) + 1)
+                  }
                }
             }
-            kbbiList = cleaned
-            kbbiSet = set
-            return { list: kbbiList, set: kbbiSet }
+            const starters = allWords.filter(w => {
+               if (w.length < 4 || w.length > 8) return false
+               const suffix = getSyllableSuffix(w)
+               return (prefixCount.get(suffix) || 0) >= 20
+            })
+            kbbiCache = { allWords, starters: starters.length ? starters : allWords, set }
+            return kbbiCache
          })
          .finally(() => {
             kbbiLoading = null
@@ -115,6 +157,7 @@ module.exports = [{
                playTimes: 0,
                words: [],
                answer: '',
+               prefix: '',
                wrongs: 0,
                startTime: setTimeout(() => {
                   if (conn.skata[id] && !conn.skata[id].playing) {
@@ -168,20 +211,21 @@ module.exports = [{
             }
             if (room.playing) return conn.reply(m.chat, Func.texted('bold', `🚩 Permainan sedang berlangsung.`), m)
 
-            const { list } = await getKbbi(Func)
-            if (!list.length) return conn.reply(m.chat, Func.texted('bold', `🚩 Gagal memuat kamus KBBI, coba lagi nanti.`), m)
+            const { starters, allWords } = await getKbbi()
+            if (!starters.length) return conn.reply(m.chat, Func.texted('bold', `🚩 Gagal memuat kamus KBBI, coba lagi nanti.`), m)
 
             clearTimeout(room.startTime)
             room.playing = true
-            const kata = Func.random(list)
+            const kata = Func.random(starters)
             room.answer = kata
             room.words.push(kata)
+            room.prefix = resolveNextPrefix(kata, allWords, room.words)
             room.playTimes = 1
 
             const people = Object.entries(room.leaderboard).sort((a, b) => b[1].score - a[1].score)
             let teks = `乂  *S A M B U N G - K A T A*\n\n`
             teks += `Mulai : *${kata}*\n`
-            teks += `Lanjut : *${Func.filter(kata).toUpperCase()}... ?*\n\n`
+            teks += `Lanjut : *${room.prefix}... ?*\n\n`
             teks += `Pemain :\n`
             teks += people
                .map(([user, data], i) =>
@@ -227,8 +271,8 @@ module.exports = [{
          const answer = body.trim().split(/\s+/)[0].toUpperCase()
          if (!/^[A-Z]+$/.test(answer)) return
 
-         const { set } = await getKbbi(Func)
-         const expectedPrefix = Func.filter(room.answer).toUpperCase()
+         const { allWords, set } = await getKbbi()
+         const expectedPrefix = room.prefix || getSyllableSuffix(room.answer)
          const scores = room.leaderboard[m.sender]
 
          clearTimeout(room.timer)
@@ -274,6 +318,7 @@ module.exports = [{
          room.playTimes += 1
          room.words.push(answer)
          room.answer = answer
+         room.prefix = resolveNextPrefix(answer, allWords, room.words)
          scores.score += reward
          scores.correctAns += 1
 
@@ -283,7 +328,7 @@ module.exports = [{
 
          let teks = `乂  *S A M B U N G - K A T A*\n\n`
          teks += `Lanjut : *${answer}*\n`
-         teks += `Awalan : *${Func.filter(answer).toUpperCase()}... ?*\n\n`
+         teks += `Awalan : *${room.prefix}... ?*\n\n`
          teks += `Soal : [ ${room.playTimes} / ${MAX_ROUNDS} ]\n`
          teks += `Silahkan teruskan kata di atas tanpa perlu me-reply pesan.`
          room.msg = await conn.reply(m.chat, teks, m)
