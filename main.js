@@ -43,8 +43,12 @@ const connect = async () => {
    })
 
    let dbLoaded = false
-   conn.once('connect', async x => {
-      sendStatus({ waStatus: 'connected' })
+   let isPrepared = false
+   conn.on('connect', async x => {
+      sendStatus({
+         ...(isPrepared ? { ready: true } : {}),
+         waStatus: 'connected'
+      })
       /** write log */
       if (x && typeof x === 'object' && x.message) console.log(x.display, x.message)
       /** load db */
@@ -56,6 +60,19 @@ const connect = async () => {
       }
    })
 
+   conn.on('baileys:connection.update', ({ connection }) => {
+      if (connection === 'open') {
+         sendStatus({
+            ...(isPrepared ? { ready: true } : {}),
+            waStatus: 'connected'
+         })
+      } else if (connection === 'close') {
+         sendStatus({ waStatus: 'disconnected' })
+      } else if (connection === 'connecting') {
+         sendStatus({ waStatus: 'connecting' })
+      }
+   })
+
    conn.on('error', err => {
       sendStatus({ lastError: err?.message || String(err) })
       if (err.display) console.log(err.display, err.message)
@@ -64,21 +81,12 @@ const connect = async () => {
    })
 
    conn.once('prepare', async x => {
+      isPrepared = true
       sendStatus({
          ready: true,
          waStatus: 'connected',
          uptimeSeconds: process.uptime(),
          memoryRss: process.memoryUsage().rss
-      })
-
-      conn.sock?.ev?.on('connection.update', ({ connection }) => {
-         if (connection === 'open') {
-            sendStatus({ ready: true, waStatus: 'connected' })
-         } else if (connection === 'close') {
-            sendStatus({ waStatus: 'disconnected' })
-         } else if (connection === 'connecting') {
-            sendStatus({ waStatus: 'connecting' })
-         }
       })
 
       /** write log */
