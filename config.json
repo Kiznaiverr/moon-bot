@@ -9,6 +9,7 @@
    "ram_limit": "1GB",
    "max_upload": 100,
    "max_upload_free": 50,
+   "max_warning": 3,
    "timer": 180000,
    "timeout": 1800000,
    "spam": {

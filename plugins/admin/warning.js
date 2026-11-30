@@ -7,10 +7,12 @@ module.exports = {
       conn,
       command,
       usedPrefix,
+      env,
       groupSet,
       Func
    }) => {
       try {
+         const maxWarning = env?.max_warning ?? 3
          const mentionedUser = m.mentionedJid && m.mentionedJid.length > 0
             ? m.mentionedJid[0]
             : m.quoted && m.quoted.sender
@@ -37,8 +39,8 @@ module.exports = {
          if (command === 'warn' || command === 'addwarn') {
             groupSet.member[targetUser].warning = (groupSet.member[targetUser].warning || 0) + 1
             const count = groupSet.member[targetUser].warning
-            await conn.reply(m.chat, `⚠️ @${targetUser.replace(/@.+/, '')} warning: ${count} / 5.`, m)
-            if (count >= 5) {
+            await conn.reply(m.chat, `⚠️ @${targetUser.replace(/@.+/, '')} warning: ${count} / ${maxWarning}.`, m)
+            if (count >= maxWarning) {
                await Func.delay(1000)
                await conn.groupParticipantsUpdate(m.chat, [targetUser], 'remove').catch(() => {
                   conn.reply(m.chat, Func.texted('bold', '🚩 An error occurred while trying to remove the user from the group.'), m)
@@ -50,7 +52,7 @@ module.exports = {
                return conn.reply(m.chat, Func.texted('bold', `🚩 @${targetUser.replace(/@.+/, '')} has no warning points.`), m)
             }
             groupSet.member[targetUser].warning -= 1
-            return conn.reply(m.chat, `⚠️ @${targetUser.replace(/@.+/, '')} warning: ${groupSet.member[targetUser].warning} / 5.`, m)
+            return conn.reply(m.chat, `⚠️ @${targetUser.replace(/@.+/, '')} warning: ${groupSet.member[targetUser].warning} / ${maxWarning}.`, m)
          } else {
             let teks = `• *Example* :\n\n`
             teks += `${usedPrefix}warn @0\n`
