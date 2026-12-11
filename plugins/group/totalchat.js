@@ -16,17 +16,21 @@ module.exports = {
          if (command === 'totalchat') {
             const data = Object.entries(members)
                .filter(([jid, member]) => participantJids.has(conn.decodeJid(jid)) && member.chat > 0)
-               .map(([jid, member]) => ({
-                  jid: conn.decodeJid(jid),
-                  name: (global.db.users[conn.decodeJid(jid)]?.name || jid.replace(/@.+/, '')).replace(/[\r\n]/g, ' ').trim(),
-                  count: member.chat
-               }))
+               .map(([jid, member]) => {
+                  const decodedJid = conn.decodeJid(jid)
+                  const name = global.db.users[decodedJid]?.name?.replace(/[\r\n]/g, ' ').trim()
+                  return {
+                     jid: decodedJid,
+                     label: name ? `@${name}` : decodedJid.replace(/@.+/, ''),
+                     count: member.chat
+                  }
+               })
             if (data.length < 1) {
                return conn.reply(m.chat, Func.texted('bold', '🚩 There is no chat for this group yet.'), m)
             }
             const text = data
                .sort((a, b) => b.count - a.count)
-               .map(v => `- @${v.name} : ${v.count}`)
+               .map(v => `- ${v.label} : ${v.count}`)
                .join('\n')
             return conn.reply(m.chat, text, m)
          } else if (command === 'resettc') {
