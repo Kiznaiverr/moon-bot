@@ -17,7 +17,7 @@ COPY package.json package-lock.json ./
 # (the script only prints "skip" when its target string is not found).
 RUN npm ci --omit=dev --ignore-scripts && \
     npm run postinstall && \
-    grep -qF "getMediaType(normalizeMessageContent(message)||message)" \
+    grep -qF "getMediaType(normalizeMessageContent(message) ?? message)" \
       node_modules/@whiskeysockets/baileys/lib/Socket/messages-send.js
 
 # ---- Stage 2: runtime ----
