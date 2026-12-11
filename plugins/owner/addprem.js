@@ -19,7 +19,8 @@ module.exports = {
             if (!/^(\d+)([mhd])?$/.test(args[0])) return conn.reply(m.chat, Func.texted('bold', `🚩 Invalid duration format.`), m)
             const durationMs = parseTime(args[0])
             const jid = conn.decodeJid(m.quoted.sender)
-            const users = global.db.users[jid]
+            const users = global.db.users[jid] || global.db.users[m.quoted.sender]
+            if (!users) return conn.reply(m.chat, Func.texted('bold', '🚩 User data not found.'), m)
             users.limit += 1000
             users.expired += users.premium ? durationMs : (Date.now() + durationMs)
             conn.reply(m.chat, users.premium ? Func.texted('bold', `🚩 Successfully added ${args[0]} premium to @${jid.replace(/@.+/, '')}.`) : Func.texted('bold', `🚩 Successfully added @${jid.replace(/@.+/, '')} to premium user.`), m).then(() => users.premium = true)
@@ -28,17 +29,15 @@ module.exports = {
             if (!/^(\d+)([mhd])$/.test(args[1])) return conn.reply(m.chat, Func.texted('bold', `🚩 Invalid duration format.`), m)
 
             const durationMs = parseTime(args[1])
-            const mention = m.mentionedJid[0]
-            const isLid = mention.endsWith('@lid')
-
+            const mention = conn.decodeJid(m.mentionedJid[0])
             const target = participants.find(p =>
-               isLid ? p.lid === mention : p.id === mention
+               conn.decodeJid(p.id) === mention || conn.decodeJid(p.phoneNumber) === mention
             )
 
             if (!target) return conn.reply(m.chat, Func.texted('bold', `🚩 Mentioned user not found in this group.`), m)
 
-            const jid = target.id
-            const user = global.db.users[jid]
+            const jid = conn.decodeJid(target.phoneNumber || target.id)
+            const user = global.db.users[jid] || global.db.users[conn.decodeJid(target.id)] || global.db.users[conn.decodeJid(target.phoneNumber)]
             if (!user) return conn.reply(m.chat, Func.texted('bold', `🚩 User data not found.`), m)
 
             user.limit += 1000
