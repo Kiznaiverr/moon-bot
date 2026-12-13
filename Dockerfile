@@ -13,11 +13,12 @@ COPY package.json package-lock.json ./
 
 # --ignore-scripts skips install scripts of all dependencies.
 # The Baileys patch lives in the project's own "postinstall" script, so run it
-# explicitly, then fail the build if the patch was not applied
-# (the script only prints "skip" when its target string is not found).
+# explicitly, then fail the build unless both group-status wrappers are present.
 RUN npm ci --omit=dev --ignore-scripts && \
     npm run postinstall && \
-    grep -qF "getMediaType(normalizeMessageContent(message) ?? message)" \
+    grep -qF "message.groupStatusMessage ||" \
+      node_modules/@whiskeysockets/baileys/lib/Socket/messages-send.js && \
+    grep -qF "message.groupStatusMessageV2 ||" \
       node_modules/@whiskeysockets/baileys/lib/Socket/messages-send.js
 
 # ---- Stage 2: runtime ----
