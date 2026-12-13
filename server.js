@@ -14,7 +14,6 @@ function getChatUrl() {
    } catch {}
    return null
 }
-
 function formatUptime(seconds) {
    const s = Math.floor(seconds || 0)
    const d = Math.floor(s / 86400)
@@ -107,6 +106,7 @@ function startServer(getState) {
 
    server.on('error', err => {
       console.error(`[server] Failed on port ${PORT}:`, err.message)
+      process.exit(1)
    })
 
    server.listen(PORT, HOST, () => {
