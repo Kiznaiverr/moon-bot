@@ -1,6 +1,7 @@
 const { Function: Func, Scraper, Config: env } = require('@spacemoonx/wabot')
 const path = require('path')
 const isSpam = require('./lib/system/antispam')
+const getPermissions = require('./lib/system/permissions')
 
 module.exports = async (conn, ctx, database) => {
    var { store, m, body, prefix, plugins, loadCmd, loadEvt, commands, args, command, text, prefixes, core, isCommand } = ctx
@@ -10,13 +11,16 @@ module.exports = async (conn, ctx, database) => {
       let chats = global.db.chats[m.chat]
       let users = global.db.users[m.sender]
       let setting = global.db.setting
-      let isOwner = [conn.decodeJid(conn.user.id).replace(/@.+/, ''), env.owner, ...setting.owners].map(v => v + '@s.whatsapp.net').includes(m.sender)
-      let isPrem = users && users.premium || isOwner
       let groupMetadata = m.isGroup ? await conn.getGroupMetadata(m.chat) : {}
-      let participants = m.isGroup ? groupMetadata ? groupMetadata.participants : [] : [] || []
-      let adminList = m.isGroup ? participants?.filter(i => i.admin === 'admin' || i.admin === 'superadmin')?.map(i => i.phoneNumber) || [] : []
-      let isAdmin = m.isGroup ? adminList.includes(m.sender) : false
-      let isBotAdmin = m.isGroup ? adminList.includes(conn.decodeJid(conn.user.id)) : false
+      let participants = m.isGroup ? groupMetadata?.participants || [] : []
+      let { isOwner, isAdmin, isBotAdmin } = getPermissions(
+         m.sender,
+         conn.decodeJid(conn.user.id),
+         [env.owner, ...(setting.owners || [])],
+         participants,
+         jid => conn.decodeJid(jid)
+      )
+      let isPrem = Boolean(users?.premium || isOwner)
 
       const spam = isSpam.check(conn, m, users, isCommand, command, setting)
 
@@ -123,7 +127,7 @@ module.exports = async (conn, ctx, database) => {
          }
          if (plugin.group && !m.isGroup) return conn.reply(m.chat, global.status.group, m)
          if (plugin.botAdmin && !isBotAdmin) return conn.reply(m.chat, global.status.botAdmin, m)
-         if (plugin.admin && !isAdmin && !isOwner) return conn.reply(m.chat, global.status.admin, m)
+         if (plugin.admin && !isAdmin) return conn.reply(m.chat, global.status.admin, m)
          if (plugin.private && m.isGroup) return conn.reply(m.chat, global.status.private, m)
          if (plugin.game && !setting.game) return conn.reply(m.chat, global.status.gameInactive, m)
          if (plugin.register && !isOwner && !users.registered) return conn.reply(m.chat, `To use this command, please register first with the command *${prefix}reg gender + age*`, m)

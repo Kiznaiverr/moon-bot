@@ -292,7 +292,7 @@ module.exports = {
           if (plugin.group && !m.isGroup) return;
           if (plugin.private && m.isGroup) return;
           if (plugin.owner && !isOwner) return;
-          if (plugin.admin && !isAdmin && !isOwner) return;
+          if (plugin.admin && !isAdmin) return;
           if (plugin.botAdmin && !isBotAdmin) return;
           if (plugin.premium && !isPrem && !isOwner) return;
 
