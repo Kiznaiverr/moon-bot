@@ -1,16 +1,26 @@
 const chatbotConfig = require("../../lib/chatbot/config");
+const MAX_TOOL_ROUNDS = chatbotConfig.maxToolRounds;
 const {
   loadHistory,
   saveHistory,
   formatUserPrompt,
-} = require("../../lib/chatbot/history");
+} = require("../../lib/chatbot/agent/history");
+const { parseResponse } = require("../../lib/chatbot/agent/response");
 const {
   callOpenAI,
-  parseResponse,
   transcribeAudio,
   synthesizeSpeech,
-} = require("../../lib/chatbot/provider");
+} = require("../../lib/chatbot/provider/openai-compatible");
 const { getStickerUrl } = require("../../lib/chatbot/stickers");
+const {
+  definitions: toolDefinitions,
+  executeTool,
+  runToolLoop,
+  createCommandExecutor,
+  createGroupFeatureSetter,
+  createGroupInfoUpdater,
+  prepareTool,
+} = require("../../lib/chatbot/tools");
 
 module.exports = {
   run: async (
@@ -192,7 +202,28 @@ module.exports = {
       await conn.sendPresenceUpdate("composing", m.chat).catch(() => {});
 
       const history = loadHistory(m.chat);
-      const res = await callOpenAI(formattedPrompt, history, { imageUrl });
+      const toolContext = {
+        plugins,
+        executeCommand: createCommandExecutor({
+          ctx, conn, store, body, plugins, database, env, groupSet, chats, users, setting,
+          isOwner, isPrem, groupMetadata, participants, isAdmin, isBotAdmin, Func, Scraper,
+          message: m, botJid, botLid,
+        }),
+        setGroupFeature: createGroupFeatureSetter({ message: m, groupSet, isAdmin, isBotAdmin }),
+        updateGroupInfo: createGroupInfoUpdater({ message: m, conn, isAdmin, isBotAdmin }),
+      };
+      const res = await runToolLoop({
+        callModel: callOpenAI,
+        prompt: formattedPrompt,
+        history,
+        imageUrl,
+        tools: toolDefinitions,
+        maxRounds: MAX_TOOL_ROUNDS,
+        hardMaxRounds: chatbotConfig.hardMaxToolRounds,
+        onSlowToolCall: () => conn.sendMessage(m.chat, { text: "Sebentar kak, Kirara proses dulu ya." }),
+        prepareTool: (name, args) => prepareTool(name, args, toolContext),
+        execute: (name, args) => executeTool(name, args, toolContext),
+      });
       if (!res.status) {
         await conn.sendPresenceUpdate("paused", m.chat).catch(() => {});
         console.error(`[Chatbot Error ${res.code}]:`, res.msg);
@@ -205,9 +236,6 @@ module.exports = {
 
       const {
         cleanMessage,
-        hasCommand,
-        command,
-        argument,
         hasSticker,
         stickerCategory,
         hasTts,
@@ -228,15 +256,9 @@ module.exports = {
         conn.chatbotCooldowns.set(m.chat, Date.now());
       }
 
-      const historyLimit = m.isGroup
-        ? chatbotConfig.groupHistoryLimit
-        : chatbotConfig.historyLimit;
-      const savedReply =
-        hasCommand && command
-          ? `${cleanMessage} [executed: ${command}]`
-          : hasTts && ttsText
-            ? `${cleanMessage || ""} [voice: ${ttsText}]`.trim()
-            : cleanMessage;
+      const savedReply = hasTts && ttsText
+        ? `${cleanMessage || ""} [voice: ${ttsText}]`.trim()
+        : cleanMessage;
 
       saveHistory(
         m.chat,
@@ -245,14 +267,14 @@ module.exports = {
           { role: "user", content: formattedPrompt },
           { role: "assistant", content: savedReply },
         ],
-        historyLimit,
+        chatbotConfig.historyTokenBudget,
       );
 
       if (cleanMessage) {
         await conn.reply(m.chat, cleanMessage, m);
       }
 
-      if (hasTts && !hasCommand && ttsText) {
+      if (hasTts && ttsText) {
         await conn.sendPresenceUpdate("recording", m.chat).catch(() => {});
         const ttsRes = await synthesizeSpeech(ttsText, ttsLang);
         if (ttsRes.status && Buffer.isBuffer(ttsRes.audio)) {
@@ -267,7 +289,7 @@ module.exports = {
         }
       }
 
-      if (hasSticker && !hasCommand && stickerCategory) {
+      if (hasSticker && stickerCategory) {
         const stickerUrl = getStickerUrl(stickerCategory);
         if (stickerUrl) {
           await conn.sendSticker(m.chat, stickerUrl, m, {
@@ -278,142 +300,7 @@ module.exports = {
         }
       }
 
-      if (hasCommand && command) {
-        const plugin =
-          (ctx?.loadCmd && ctx.loadCmd.get(command)) ||
-          [...plugins.values()].find(
-            (p) =>
-              (p.help && p.help.includes(command)) ||
-              (p.aliases && p.aliases.includes(command)),
-          );
 
-        if (plugin && typeof plugin.run === "function") {
-          // Hard permission guards matching handler.js so non-admins cannot bypass via prompt injection
-          if (plugin.group && !m.isGroup) return;
-          if (plugin.private && m.isGroup) return;
-          if (plugin.owner && !isOwner) return;
-          if (plugin.admin && !isAdmin) return;
-          if (plugin.botAdmin && !isBotAdmin) return;
-          if (plugin.premium && !isPrem && !isOwner) return;
-
-          const args = argument ? argument.trim().split(/\s+/) : [];
-          const text = argument ? argument.trim() : "";
-          const usedPrefix = ctx?.prefix || setting?.onlyprefix || "#";
-
-          let targetM = m;
-          if (Array.isArray(m.mentionedJid) && m.mentionedJid.length > 0) {
-            const filteredMentions = m.mentionedJid.filter(
-              (j) => j !== botJid && (!botLid || j !== botLid),
-            );
-            if (filteredMentions.length !== m.mentionedJid.length) {
-              targetM = Object.create(m);
-              targetM.mentionedJid = filteredMentions;
-            }
-          }
-          const isCurrentMedia = /image|video|sticker/.test(m.mtype || "");
-          const isCurrentAudio = /audio/.test(m.mtype || "");
-          const quotedType =
-            m.quoted?.mtype ||
-            (m.quoted?.message && typeof m.quoted.message === "object"
-              ? Object.keys(m.quoted.message)[0]
-              : "");
-          const isQuotedMedia = /image|video|sticker/.test(quotedType);
-          const isQuotedAudio = /audio/.test(quotedType);
-
-          const mediaCmds = new Set([
-            "s",
-            "sticker",
-            "stiker",
-            "stcaudio",
-            "saudio",
-            "stickeraudio",
-            "stikeraudio",
-            "sai",
-            "remini",
-            "hdvideo",
-            "removebg",
-            "toimg",
-            "tovideo",
-            "ocr",
-            "toanime",
-            "take",
-            "ghibli",
-            "smeta",
-            "snobg",
-          ]);
-          const audioVideoCmds = new Set(["sa", "saveaudio", "tomp3"]);
-          const urlCmds = new Set([
-            "tiktok",
-            "ytmp4",
-            "ytmp3",
-            "ig",
-            "igstory",
-            "fb",
-            "x",
-            "threads",
-            "capcut",
-            "rednote",
-            "douyin",
-            "gdrive",
-            "mediafire",
-            "terabox",
-            "shorten",
-            "screenshot",
-          ]);
-
-          // Guardrails: skip running plugin if required inputs are missing
-          if (mediaCmds.has(command) && !isCurrentMedia && !isQuotedMedia) {
-            return;
-          }
-          if (
-            audioVideoCmds.has(command) &&
-            !isCurrentMedia &&
-            !isQuotedMedia &&
-            !isCurrentAudio &&
-            !isQuotedAudio
-          ) {
-            return;
-          }
-          if (urlCmds.has(command) && (!text || !/https?:\/\//i.test(text))) {
-            return;
-          }
-
-          if (isCurrentMedia && !isQuotedMedia && m.quoted) {
-            targetM = Object.create(m);
-            targetM.quoted = false;
-          }
-
-          await plugin.run(targetM, {
-            ctx,
-            conn,
-            store,
-            body,
-            usedPrefix,
-            plugins,
-            commands: ctx?.commands || [],
-            args,
-            command,
-            text,
-            prefixes: ctx?.prefixes || [usedPrefix],
-            core: ctx?.core || {},
-            isCommand: true,
-            database,
-            env,
-            groupSet,
-            chats,
-            users,
-            setting,
-            isOwner,
-            isPrem,
-            groupMetadata,
-            participants,
-            isAdmin,
-            isBotAdmin,
-            Func,
-            Scraper,
-          });
-        }
-      }
     } catch (e) {
       console.error("[Chatbot Exception]:", e);
       return conn.reply(
