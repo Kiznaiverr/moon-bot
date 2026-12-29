@@ -61,6 +61,6 @@ module.exports = {
    },
    group: true,
    admin: true,
-   isBotAdmin: true,
+   botAdmin: true,
    error: false
 }

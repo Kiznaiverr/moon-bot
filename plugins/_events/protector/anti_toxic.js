@@ -44,5 +44,6 @@ module.exports = {
       }
    },
    group: true,
+   botAdmin: true,
    error: false
 }

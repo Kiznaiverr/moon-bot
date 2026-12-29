@@ -18,5 +18,7 @@ module.exports = {
       })
    },
    group: true,
+   admin: true,
+   botAdmin: true,
    error: false
 }

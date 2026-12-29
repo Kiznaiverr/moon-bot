@@ -19,7 +19,7 @@ module.exports = {
          })
       }
    },
-   error: false,
    group: true,
+   botAdmin: true,
    error: false
 }
