@@ -71,13 +71,14 @@ test('group feature tool changes only supported group settings', () => {
    assert.throws(() => executeTool('set_group_feature', '{"feature":"chatbot","enabled":"yes"}', { setGroupFeature }), /enabled must be a boolean/)
 })
 
-test('group feature tool requires group admin and bot admin separately', () => {
+test('group feature tool requires group admin and bot admin separately, with owner bypass for group admin', () => {
    const feature = (overrides = {}) => createGroupFeatureSetter({
-      message: { isGroup: true }, groupSet: {}, isAdmin: true, isBotAdmin: true, ...overrides
+      message: { isGroup: true }, groupSet: {}, isAdmin: true, isBotAdmin: true, isOwner: false, ...overrides
    })
    assert.throws(() => feature({ message: { isGroup: false } })('chatbot', true), /requires group chat/)
    assert.throws(() => feature({ isAdmin: false })('chatbot', true), /Group admin permission required/)
-   assert.throws(() => feature({ isBotAdmin: false })('antilink', true), /Bot admin permission required/)
+   assert.doesNotThrow(() => feature({ isAdmin: false, isOwner: true })('chatbot', true))
+   assert.throws(() => feature({ isAdmin: false, isOwner: true, isBotAdmin: false })('antilink', true), /Bot admin permission required/)
    assert.doesNotThrow(() => feature({ isBotAdmin: false })('adminonly', true))
 })
 
@@ -98,14 +99,15 @@ test('group info tool updates explicit subject and description', async () => {
    await assert.rejects(executeTool('update_group_info', '{"field":"unknown","value":"text"}', { updateGroupInfo }), /Unsupported group information field/)
 })
 
-test('group info tool denies missing context and permissions', async () => {
+test('group info tool denies missing context and permissions, with owner bypass for group admin', async () => {
    const updater = overrides => createGroupInfoUpdater({
-      message: { isGroup: true, chat: 'group@g.us' }, isAdmin: true, isBotAdmin: true,
+      message: { isGroup: true, chat: 'group@g.us' }, isAdmin: true, isBotAdmin: true, isOwner: false,
       conn: { groupUpdateSubject: async () => {}, groupUpdateDescription: async () => {} }, ...overrides
    })
    await assert.rejects(updater({ message: { isGroup: false } })('subject', 'Name'), /requires group chat/)
    await assert.rejects(updater({ isAdmin: false })('subject', 'Name'), /Group admin permission required/)
-   await assert.rejects(updater({ isBotAdmin: false })('subject', 'Name'), /Bot admin permission required/)
+   await assert.doesNotReject(updater({ isAdmin: false, isOwner: true })('subject', 'Name'))
+   await assert.rejects(updater({ isAdmin: false, isOwner: true, isBotAdmin: false })('subject', 'Name'), /Bot admin permission required/)
    await assert.rejects(updater({})('subject', ' '), /cannot be empty/)
 })
 
@@ -179,7 +181,20 @@ test('tool loop returns provider failures unchanged', async () => {
    assert.equal(response, failure)
 })
 
-test('native command executor denies non-admin group actions before plugin runs', async () => {
+test('native command executor allows owner bypass for admin-only commands', async () => {
+   let ran = false
+   const plugin = { help: ['admincmd'], admin: true, group: true, run: async () => { ran = true } }
+   const execute = createCommandExecutor({
+      ctx: { loadCmd: new Map([['admincmd', plugin]]) }, plugins: new Map(),
+      message: { isGroup: true, mtype: 'conversation', mentionedJid: [] }, participants: [],
+      isAdmin: false, isBotAdmin: true, isOwner: true, isPrem: false, users: {},
+      setting: {}, conn: { decodeJid: jid => jid },
+   })
+   await execute('admincmd', '')
+   assert.equal(ran, true)
+})
+
+test('native command executor still denies non-owner non-admin actions', async () => {
    let ran = false
    const plugin = { help: ['warn'], admin: true, group: true, run: async () => { ran = true } }
    const execute = createCommandExecutor({

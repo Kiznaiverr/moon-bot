@@ -127,7 +127,7 @@ module.exports = async (conn, ctx, database) => {
          }
          if (plugin.group && !m.isGroup) return conn.reply(m.chat, global.status.group, m)
          if (plugin.botAdmin && !isBotAdmin) return conn.reply(m.chat, global.status.botAdmin, m)
-         if (plugin.admin && !isAdmin) return conn.reply(m.chat, global.status.admin, m)
+         if (plugin.admin && !isAdmin && !isOwner) return conn.reply(m.chat, global.status.admin, m)
          if (plugin.private && m.isGroup) return conn.reply(m.chat, global.status.private, m)
          if (plugin.game && !setting.game) return conn.reply(m.chat, global.status.gameInactive, m)
          if (plugin.register && !isOwner && !users.registered) return conn.reply(m.chat, `To use this command, please register first with the command *${prefix}reg gender + age*`, m)
@@ -162,7 +162,7 @@ module.exports = async (conn, ctx, database) => {
             if (event.owner && !isOwner) continue
             if (event.group && !m.isGroup) continue
             if (event.botAdmin && !isBotAdmin) continue
-            if (event.admin && !isAdmin) continue
+            if (event.admin && !isAdmin && !isOwner) continue
             if (event.private && m.isGroup) continue
             if (event.game && !setting.game) continue
             if (event.register && !users.registered) continue

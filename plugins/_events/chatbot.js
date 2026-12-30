@@ -209,8 +209,8 @@ module.exports = {
           isOwner, isPrem, groupMetadata, participants, isAdmin, isBotAdmin, Func, Scraper,
           message: m, botJid, botLid,
         }),
-        setGroupFeature: createGroupFeatureSetter({ message: m, groupSet, isAdmin, isBotAdmin }),
-        updateGroupInfo: createGroupInfoUpdater({ message: m, conn, isAdmin, isBotAdmin }),
+        setGroupFeature: createGroupFeatureSetter({ message: m, groupSet, isAdmin, isOwner, isBotAdmin }),
+                updateGroupInfo: createGroupInfoUpdater({ message: m, conn, isAdmin, isOwner, isBotAdmin }),
       };
       const res = await runToolLoop({
         callModel: callOpenAI,

@@ -56,6 +56,7 @@ test('moderation requires group admin, bot admin, and explicit member target', a
    await executeTool('moderate_member', '{"action":"warn","target":"628123456789@s.whatsapp.net"}', context)
    assert.deepEqual(calls, [['warn', '628123456789@s.whatsapp.net']])
    await assert.rejects(executeTool('moderate_member', '{"action":"kick","target":"628123456789@s.whatsapp.net"}', { ...context, isAdmin: false }), /Group admin permission required/)
+   await assert.doesNotReject(executeTool('moderate_member', '{"action":"kick","target":"628123456789@s.whatsapp.net"}', { ...context, isAdmin: false, isOwner: true }))
    await assert.rejects(executeTool('moderate_member', '{"action":"kick","target":"628123456789@s.whatsapp.net"}', { ...context, isBotAdmin: false }), /Bot admin permission required/)
    await assert.rejects(executeTool('moderate_member', '{"action":"kick","target":"628999999999@s.whatsapp.net"}', context), /Target is not a group participant/)
    await assert.rejects(executeTool('moderate_member', '{"action":"unknown","target":"628123456789@s.whatsapp.net"}', context), /Unsupported moderation action/)
